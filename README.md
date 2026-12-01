@@ -17,6 +17,7 @@ GPA / IPK calculation, transcripts, honor roll, and grade distribution.
 | `database/schema.sql` | Tables: `students`, `lecturers`, `courses`, `enrollments` (+ indexes) |
 | `database/seed.sql` | Sample data: 12 students, 4 lecturers, 10 courses, 74 enrollments |
 | `database/views.sql` | `grade_point()` function, `v_student_gpa`, `v_course_statistics`, `v_transcript` |
+| `database/procedures.sql` | `score_to_grade()` + `insert_grade()` — record a grade by NIM + course code, letter grade derived from the score |
 | `queries/` | 8 documented reporting queries (see below) |
 | `docs/erd.md` | ER diagram and the Indonesian grade scale |
 
@@ -40,7 +41,10 @@ psql -U postgres -d academic_db -f database/seed.sql
 # 4. Create the views and the grade_point() function
 psql -U postgres -d academic_db -f database/views.sql
 
-# 5. Run a report, e.g. GPA for every student
+# 5. Create the stored procedures (grade entry helpers)
+psql -U postgres -d academic_db -f database/procedures.sql
+
+# 6. Run a report, e.g. GPA for every student
 psql -U postgres -d academic_db -f queries/02_gpa_by_student.sql
 ```
 
@@ -64,6 +68,25 @@ then re-run `database/seed.sql`.
 | `queries/06_top_students_per_major.sql` | Top 3 students per major, using `RANK()`. |
 | `queries/07_students_without_enrollments.sql` | Students with no grades yet. |
 | `queries/08_semester_summary.sql` | Enrollments, students and average score per semester. |
+
+## Stored procedures
+
+`database/procedures.sql` — grade entry without touching internal ids:
+
+```sql
+-- Record a grade (score 0–100); the letter grade is derived from the score.
+SELECT * FROM insert_grade('202301007', 'TI201', '2023/2024 Genap', 88);
+-- Re-running the same call corrects the grade instead of duplicating the row:
+SELECT * FROM insert_grade('202301007', 'TI201', '2023/2024 Genap', 72);
+
+-- Convert a score on its own:
+SELECT score_to_grade(88);  -- 'A'
+```
+
+| Function | What it does |
+|---|---|
+| `score_to_grade(score)` | Score → letter grade on the scale below (A = 85+, E = below 50). |
+| `insert_grade(nim, course_code, semester, score)` | Inserts the enrollment row, or updates it if that student + course + semester already has a grade. Raises an error for a score outside 0–100 or an unknown NIM / course code. Returns the enrollment row written. |
 
 ## Example output
 
@@ -91,7 +114,7 @@ Semester summary (`queries/08_semester_summary.sql`, seed data):
 
 ## Grade scale
 
-Indonesian letter grades, implemented in `grade_point()`:
+Indonesian letter grades, implemented in `grade_point()` and `score_to_grade()`:
 
 | Score | Grade | Points |
 |---|---|---|
@@ -113,7 +136,8 @@ academic-database/
 ├── database/
 │   ├── schema.sql
 │   ├── seed.sql
-│   └── views.sql
+│   ├── views.sql
+│   └── procedures.sql
 ├── docs/
 │   └── erd.md
 ├── queries/
@@ -131,7 +155,7 @@ academic-database/
 
 ## Roadmap
 
-- [ ] Stored procedure to insert a grade with automatic letter-grade derivation from the score
+- [x] Stored procedure to insert a grade with automatic letter-grade derivation from the score (`insert_grade()` in `database/procedures.sql`, 2026-12-01)
 - [ ] Attendance table and attendance-rate report
 - [ ] Semester GPA (IPS) trend view per student
 - [ ] Export helpers (transcript to CSV via `COPY`)
