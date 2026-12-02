@@ -96,3 +96,42 @@ JOIN courses c     ON c.id = e.course_id
 ORDER BY s.nim, e.semester, c.code;
 
 COMMENT ON VIEW v_transcript IS 'Every grade, ordered by student and semester — the raw material for a printed transcript (KHS).';
+
+-- ---------------------------------------------------------------------------
+-- v_student_ips_trend: semester GPA (IPS) per student, with the change vs the
+-- previous semester
+--
+-- One row per student per semester: courses taken, SKS, IPS (the same
+-- weighted formula as v_student_gpa, but scoped to one semester), and
+-- ips_change — the IPS minus the previous semester's IPS (NULL for a
+-- student's first semester, when there is nothing to compare against).
+-- Semester labels sort chronologically as plain text ('2023/2024 Ganjil' <
+-- '2023/2024 Genap' < '2024/2025 Ganjil'), so LAG() over the label gives the
+-- previous semester.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW v_student_ips_trend AS
+SELECT
+    s.id,
+    s.nim,
+    s.name                                        AS student_name,
+    e.semester,
+    COUNT(e.id)                                   AS courses_taken,
+    SUM(c.credits)                                AS sks,
+    ROUND(
+        SUM(grade_point(e.grade) * c.credits) / NULLIF(SUM(c.credits), 0),
+        2
+    )                                             AS ips,
+    ROUND(
+        SUM(grade_point(e.grade) * c.credits) / NULLIF(SUM(c.credits), 0)
+        - LAG(
+            SUM(grade_point(e.grade) * c.credits) / NULLIF(SUM(c.credits), 0)
+          ) OVER (PARTITION BY s.id ORDER BY e.semester),
+        2
+    )                                             AS ips_change
+FROM students s
+JOIN enrollments e ON e.student_id = s.id
+JOIN courses c     ON c.id = e.course_id
+GROUP BY s.id, s.nim, s.name, e.semester
+ORDER BY s.nim, e.semester;
+
+COMMENT ON VIEW v_student_ips_trend IS 'One row per student per semester: courses taken, SKS, semester GPA (IPS), and the IPS change vs the previous semester (NULL for the first semester).';
