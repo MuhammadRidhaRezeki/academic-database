@@ -16,7 +16,7 @@ GPA / IPK calculation, transcripts, honor roll, and grade distribution.
 |---|---|
 | `database/schema.sql` | Tables: `students`, `lecturers`, `courses`, `enrollments` (+ indexes) |
 | `database/seed.sql` | Sample data: 12 students, 4 lecturers, 10 courses, 74 enrollments |
-| `database/views.sql` | `grade_point()` function, `v_student_gpa`, `v_course_statistics`, `v_transcript` |
+| `database/views.sql` | `grade_point()` function, `v_student_gpa`, `v_course_statistics`, `v_transcript`, `v_student_ips_trend` |
 | `database/procedures.sql` | `score_to_grade()` + `insert_grade()` — record a grade by NIM + course code, letter grade derived from the score |
 | `queries/` | 8 documented reporting queries (see below) |
 | `docs/erd.md` | ER diagram and the Indonesian grade scale |
@@ -157,7 +157,7 @@ academic-database/
 
 - [x] Stored procedure to insert a grade with automatic letter-grade derivation from the score (`insert_grade()` in `database/procedures.sql`, 2026-12-01)
 - [ ] Attendance table and attendance-rate report
-- [ ] Semester GPA (IPS) trend view per student
+- [x] Semester GPA (IPS) trend view per student (`v_student_ips_trend` in `database/views.sql`, 2026-12-02)
 - [ ] Export helpers (transcript to CSV via `COPY`)
 
 ## License
