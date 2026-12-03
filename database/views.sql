@@ -135,3 +135,42 @@ GROUP BY s.id, s.nim, s.name, e.semester
 ORDER BY s.nim, e.semester;
 
 COMMENT ON VIEW v_student_ips_trend IS 'One row per student per semester: courses taken, SKS, semester GPA (IPS), and the IPS change vs the previous semester (NULL for the first semester).';
+
+-- ---------------------------------------------------------------------------
+-- v_attendance_rate: attendance rate per student per course
+--
+-- One row per student per course with attendance records: meetings held,
+-- meetings attended (present + late both count as attended — a late student
+-- still showed up), absences, the attendance rate in percent, and a flag for
+-- the campus rule that a student below 75% attendance may not sit the exam.
+-- The semester label comes from the enrollment row for that student + course.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW v_attendance_rate AS
+WITH counted AS (
+    SELECT
+        a.student_id,
+        a.course_id,
+        COUNT(*) AS meetings,
+        COUNT(*) FILTER (WHERE a.status IN ('present', 'late')) AS attended,
+        COUNT(*) FILTER (WHERE a.status = 'absent') AS absent
+    FROM attendance a
+    GROUP BY a.student_id, a.course_id
+)
+SELECT
+    s.nim,
+    s.name                                        AS student_name,
+    c.code                                        AS course_code,
+    c.name                                        AS course_name,
+    e.semester,
+    ct.meetings,
+    ct.attended,
+    ct.absent,
+    ROUND(100.0 * ct.attended / NULLIF(ct.meetings, 0), 1) AS attendance_rate_pct,
+    (100.0 * ct.attended / NULLIF(ct.meetings, 0)) < 75 AS below_75_pct
+FROM counted ct
+JOIN students s    ON s.id = ct.student_id
+JOIN courses c     ON c.id = ct.course_id
+JOIN enrollments e ON e.student_id = ct.student_id AND e.course_id = ct.course_id
+ORDER BY s.nim, c.code;
+
+COMMENT ON VIEW v_attendance_rate IS 'One row per student per course: meetings, attended, absent, attendance rate %, and a below-75% flag (campus exam-eligibility rule).';

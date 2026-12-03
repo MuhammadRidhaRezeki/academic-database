@@ -7,7 +7,6 @@
 --
 -- The data is fictional and safe to reset: TRUNCATE ... RESTART IDENTITY
 -- wipes it, then re-run this file.
-
 -- ---------------------------------------------------------------------------
 -- students
 -- ---------------------------------------------------------------------------
@@ -132,3 +131,31 @@ INSERT INTO enrollments (student_id, course_id, semester, score, grade) VALUES
 (12, 9, '2024/2025 Ganjil', 77, 'B'),
 (12, 10, '2024/2025 Ganjil', 64, 'C')
 ON CONFLICT (student_id, course_id, semester) DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- attendance (generated deterministically from enrollments)
+-- 8 meetings for TI201 (Basis Data) and TI202 (Pemrograman Web) in
+-- '2023/2024 Genap', one row per enrolled student per meeting: 160 rows.
+-- The status pattern is deterministic, so the seed is reproducible:
+--   (student_id + meeting_no) % 9  = 0 -> absent
+--   (student_id + meeting_no) % 7  = 0 -> late
+--   (student_id + meeting_no) % 11 = 0 -> excused
+--   otherwise -> present
+-- Meetings are weekly on Mondays, starting 2024-02-05.
+-- ---------------------------------------------------------------------------
+INSERT INTO attendance (student_id, course_id, meeting_no, meeting_date, status)
+SELECT
+    e.student_id,
+    e.course_id,
+    m.meeting_no,
+    DATE '2024-02-05' + (m.meeting_no - 1) * INTERVAL '7 days',
+    CASE
+        WHEN (e.student_id + m.meeting_no) % 9  = 0 THEN 'absent'
+        WHEN (e.student_id + m.meeting_no) % 7  = 0 THEN 'late'
+        WHEN (e.student_id + m.meeting_no) % 11 = 0 THEN 'excused'
+        ELSE 'present'
+    END
+FROM enrollments e
+CROSS JOIN generate_series(1, 8) AS m(meeting_no)
+WHERE e.course_id IN (4, 5) AND e.semester = '2023/2024 Genap'
+ON CONFLICT (student_id, course_id, meeting_no) DO NOTHING;

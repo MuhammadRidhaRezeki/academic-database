@@ -87,3 +87,25 @@ COMMENT ON COLUMN enrollments.grade IS 'Letter grade from the Indonesian scale: 
 CREATE INDEX IF NOT EXISTS idx_enrollments_student ON enrollments (student_id);
 CREATE INDEX IF NOT EXISTS idx_enrollments_course  ON enrollments (course_id);
 CREATE INDEX IF NOT EXISTS idx_courses_lecturer    ON courses (lecturer_id);
+
+-- ---------------------------------------------------------------------------
+-- attendance
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS attendance (
+    id           SERIAL PRIMARY KEY,
+    student_id   INTEGER      NOT NULL REFERENCES students (id) ON DELETE CASCADE,
+    course_id    INTEGER      NOT NULL REFERENCES courses (id) ON DELETE CASCADE,
+    meeting_no   SMALLINT     NOT NULL CHECK (meeting_no BETWEEN 1 AND 16),
+    meeting_date DATE         NOT NULL,
+    status       VARCHAR(10)  NOT NULL DEFAULT 'present'
+                 CHECK (status IN ('present', 'absent', 'excused', 'late')),
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    UNIQUE (student_id, course_id, meeting_no)
+);
+
+COMMENT ON TABLE attendance IS 'One row per student per class meeting: present, absent, excused, or late. Late still counts as attended for the attendance rate.';
+COMMENT ON COLUMN attendance.meeting_no IS 'Meeting number within the course (1–16 per semester).';
+COMMENT ON COLUMN attendance.status IS 'present = on time, late = showed up late (still counts as attended), excused = permitted absence, absent = unexcused.';
+
+CREATE INDEX IF NOT EXISTS idx_attendance_student ON attendance (student_id);
+CREATE INDEX IF NOT EXISTS idx_attendance_course  ON attendance (course_id);
