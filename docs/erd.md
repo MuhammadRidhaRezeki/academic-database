@@ -18,6 +18,14 @@ students 1 ────< enrollments >──── 1 courses
                                       name
                                       email (UNIQUE)
                                       department
+
+students 1 ────< attendance >──── 1 courses
+                   id (PK)
+                   student_id (FK)
+                   course_id (FK)
+                   meeting_no
+                   meeting_date
+                   status
 ```
 
 ## Relationships
@@ -26,8 +34,20 @@ students 1 ────< enrollments >──── 1 courses
 |---|---|---|
 | students → enrollments | 1 : N | Deleting a student deletes their enrollments (`ON DELETE CASCADE`). |
 | courses → enrollments | 1 : N | Deleting a course deletes its enrollments (`ON DELETE CASCADE`). |
+| students → attendance | 1 : N | Deleting a student deletes their attendance rows (`ON DELETE CASCADE`). |
+| courses → attendance | 1 : N | Deleting a course deletes its attendance rows (`ON DELETE CASCADE`). |
 | lecturers → courses | 1 : N | Deleting a lecturer leaves the course but clears the lecturer (`ON DELETE SET NULL`). |
 | enrollments uniqueness | — | One row per student + course + semester (`UNIQUE` constraint). |
+| attendance uniqueness | — | One row per student + course + meeting number (`UNIQUE` constraint). |
+
+## Attendance
+
+`attendance` records one row per student per class meeting (`meeting_no`
+1–16, weekly). Status is `present`, `late`, `absent`, or `excused`; a late
+student still showed up, so `present` + `late` count as attended. The
+`v_attendance_rate` view gives the attendance rate per student per course,
+and `queries/09_attendance_rate.sql` lists everyone below the campus rule of
+75% minimum attendance (below 75% = may not sit the exam).
 
 ## Grade scale (Indonesian system)
 
