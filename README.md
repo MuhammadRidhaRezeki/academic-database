@@ -1,9 +1,10 @@
 # academic-database
 
 A **PostgreSQL academic database system** for courses and student grades:
-schema for students, lecturers, courses and enrollments, seed data, reporting
-views, and the reporting queries a campus actually runs — total credits (SKS),
-GPA / IPK calculation, transcripts, honor roll, and grade distribution.
+schema for students, lecturers, courses, enrollments and attendance, seed
+data, reporting views, and the reporting queries a campus actually runs —
+total credits (SKS), GPA / IPK calculation, transcripts, honor roll, grade
+distribution, and attendance rates.
 
 > From the portfolio of **Muhammad Ridha Rezeki** — Informatics Engineering
 > student, Politeknik Negeri Lhokseumawe. See also
@@ -14,12 +15,12 @@ GPA / IPK calculation, transcripts, honor roll, and grade distribution.
 
 | Path | Contents |
 |---|---|
-| `database/schema.sql` | Tables: `students`, `lecturers`, `courses`, `enrollments` (+ indexes) |
-| `database/seed.sql` | Sample data: 12 students, 4 lecturers, 10 courses, 74 enrollments |
-| `database/views.sql` | `grade_point()` function, `v_student_gpa`, `v_course_statistics`, `v_transcript`, `v_student_ips_trend` |
+| `database/schema.sql` | Tables: `students`, `lecturers`, `courses`, `enrollments`, `attendance` (+ indexes) |
+| `database/seed.sql` | Sample data: 12 students, 4 lecturers, 10 courses, 74 enrollments, 160 attendance records |
+| `database/views.sql` | `grade_point()` function, `v_student_gpa`, `v_course_statistics`, `v_transcript`, `v_student_ips_trend`, `v_attendance_rate` |
 | `database/procedures.sql` | `score_to_grade()` + `insert_grade()` — record a grade by NIM + course code, letter grade derived from the score |
-| `queries/` | 8 documented reporting queries (see below) |
-| `docs/erd.md` | ER diagram and the Indonesian grade scale |
+| `queries/` | 9 documented reporting queries (see below) |
+| `docs/erd.md` | ER diagram, attendance rules, and the Indonesian grade scale |
 
 ## Requirements
 
@@ -51,7 +52,7 @@ psql -U postgres -d academic_db -f queries/02_gpa_by_student.sql
 To reset the sample data and start over:
 
 ```sql
-TRUNCATE students, lecturers, courses, enrollments RESTART IDENTITY CASCADE;
+TRUNCATE students, lecturers, courses, enrollments, attendance RESTART IDENTITY CASCADE;
 ```
 
 then re-run `database/seed.sql`.
@@ -68,6 +69,7 @@ then re-run `database/seed.sql`.
 | `queries/06_top_students_per_major.sql` | Top 3 students per major, using `RANK()`. |
 | `queries/07_students_without_enrollments.sql` | Students with no grades yet. |
 | `queries/08_semester_summary.sql` | Enrollments, students and average score per semester. |
+| `queries/09_attendance_rate.sql` | Students below the 75% minimum attendance per course (exam-eligibility rule). |
 
 ## Stored procedures
 
@@ -87,6 +89,25 @@ SELECT score_to_grade(88);  -- 'A'
 |---|---|
 | `score_to_grade(score)` | Score → letter grade on the scale below (A = 85+, E = below 50). |
 | `insert_grade(nim, course_code, semester, score)` | Inserts the enrollment row, or updates it if that student + course + semester already has a grade. Raises an error for a score outside 0–100 or an unknown NIM / course code. Returns the enrollment row written. |
+
+## Attendance
+
+`database/schema.sql` adds an `attendance` table — one row per student per
+class meeting (`meeting_no` 1–16), with status `present`, `late`, `absent`,
+or `excused`. A late student still showed up, so `present` + `late` count as
+attended; only `absent` and `excused` lower the rate. The seed data covers 8
+weekly meetings (Mondays from 2024-02-05) for Basis Data (TI201) and
+Pemrograman Web (TI202) in 2023/2024 Genap — 160 rows, generated
+deterministically from the enrollments.
+
+`v_attendance_rate` (`database/views.sql`) gives, per student per course:
+meetings held, attended, absent, the rate in percent, and a `below_75_pct`
+flag for the campus rule that a student below 75% attendance may not sit the
+exam. `queries/09_attendance_rate.sql` lists everyone under the threshold,
+worst attendance first. (On the seed data the lowest rate is exactly 75.0%,
+so the query returns no rows until real data drops someone below the line —
+the threshold itself was verified in the simulation: 14 of the 20
+student–course pairs sit at 75.0%, the other 6 at 87.5%.)
 
 ## Example output
 
@@ -148,7 +169,8 @@ academic-database/
 │   ├── 05_grade_distribution.sql
 │   ├── 06_top_students_per_major.sql
 │   ├── 07_students_without_enrollments.sql
-│   └── 08_semester_summary.sql
+│   ├── 08_semester_summary.sql
+│   └── 09_attendance_rate.sql
 ├── LICENSE
 └── README.md
 ```
@@ -156,7 +178,7 @@ academic-database/
 ## Roadmap
 
 - [x] Stored procedure to insert a grade with automatic letter-grade derivation from the score (`insert_grade()` in `database/procedures.sql`, 2026-12-01)
-- [ ] Attendance table and attendance-rate report
+- [x] Attendance table and attendance-rate report (`attendance` in `database/schema.sql` + `database/seed.sql`, `v_attendance_rate` in `database/views.sql`, `queries/09_attendance_rate.sql`, 2026-12-03)
 - [x] Semester GPA (IPS) trend view per student (`v_student_ips_trend` in `database/views.sql`, 2026-12-02)
 - [ ] Export helpers (transcript to CSV via `COPY`)
 
