@@ -11,6 +11,41 @@ distribution, and attendance rates.
 > [php-native-crud](https://github.com/MuhammadRidhaRezeki/php-native-crud)
 > and [ai-response-ranker](https://github.com/MuhammadRidhaRezeki/ai-response-ranker).
 
+## Features
+
+- **Five-table schema** — `students`, `lecturers`, `courses`,
+  `enrollments` (one grade per student + course + semester) and
+  `attendance` (one row per student + course + meeting), with unique keys,
+  check constraints and foreign keys enforced in the database, not in
+  application code.
+- **Indonesian grade scale built in** — A / AB / B / BC / C / D / E with
+  grade points 4.0 down to 0.0, implemented once in `grade_point()` and
+  `score_to_grade()` so every report agrees.
+- **Five reporting views** — GPA (IPK) per student, course statistics,
+  transcript rows, per-semester GPA (IPS) trend with change vs the
+  previous semester, and attendance rate with a below-75% exam-eligibility
+  flag.
+- **Safe grade entry** — `insert_grade(nim, course_code, semester, score)`
+  looks the student and course up by their public codes, derives the
+  letter grade from the score, and corrects the existing row instead of
+  duplicating it when called again.
+- **Nine documented reporting queries** — transcript, GPA ranking, honor
+  roll, course statistics, grade distribution, top students per major,
+  students without enrollments, semester summary and attendance below the
+  threshold.
+- **Deterministic seed data** — 12 students, 4 lecturers, 10 courses,
+  74 enrollments and 160 attendance records, so every query produces the
+  same output on every machine. All names and scores are fictional.
+
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| Database | PostgreSQL 14+ |
+| Language | Plain SQL — DDL, views, `LANGUAGE sql` and PL/pgSQL functions |
+| Client | `psql` (ships with PostgreSQL); any PostgreSQL client works |
+| Application code | None — this is a database-only project |
+
 ## What is inside
 
 | Path | Contents |
@@ -47,7 +82,14 @@ psql -U postgres -d academic_db -f database/procedures.sql
 
 # 6. Run a report, e.g. GPA for every student
 psql -U postgres -d academic_db -f queries/02_gpa_by_student.sql
+
+# 7. Or one student's transcript (the NIM is a psql variable)
+psql -U postgres -d academic_db -v nim='202301007' -f queries/01_transcript.sql
 ```
+
+The scripts are safe to re-run: tables and indexes use `IF NOT EXISTS`,
+seed inserts use `ON CONFLICT ... DO NOTHING`, and views/functions use
+`CREATE OR REPLACE`.
 
 To reset the sample data and start over:
 
@@ -55,7 +97,35 @@ To reset the sample data and start over:
 TRUNCATE students, lecturers, courses, enrollments, attendance RESTART IDENTITY CASCADE;
 ```
 
-then re-run `database/seed.sql`.
+then re-run `database/seed.sql`. The views and functions stay in place —
+only the data is wiped, and `RESTART IDENTITY` resets the id sequences so
+the seed's student/course ids line up again.
+
+## Data model
+
+| Table | Key columns | Rules |
+|---|---|---|
+| `students` | `nim`, `name`, `email`, `major`, `enrollment_year`, `status` | `nim` and `email` unique; `status` is `active`, `leave`, `graduated` or `dropped` |
+| `lecturers` | `nidn`, `name`, `email`, `department` | `nidn` and `email` unique |
+| `courses` | `code`, `name`, `credits` (SKS), `semester`, `lecturer_id` | `code` unique; credits 1–6, semester 1–8; deleting a lecturer sets `lecturer_id` to NULL |
+| `enrollments` | `student_id`, `course_id`, `semester`, `score`, `grade` | Unique per student + course + semester; score 0–100; grade one of A, AB, B, BC, C, D, E; cascades on student/course delete |
+| `attendance` | `student_id`, `course_id`, `meeting_no`, `meeting_date`, `status` | Unique per student + course + meeting; meeting 1–16; status `present`, `late`, `absent` or `excused` |
+
+See [docs/erd.md](docs/erd.md) for the diagram and relationship rules.
+
+## Views
+
+| View | One row per | Gives you |
+|---|---|---|
+| `v_student_gpa` | student | courses taken, total SKS, passed SKS (grade not E) and GPA (IPK); students with no enrollments show 0 SKS and GPA 0.00 |
+| `v_course_statistics` | course | lecturer, enrollment count, average score and pass rate — the share of grades **above D** (D and E both count as not passed here) |
+| `v_transcript` | enrollment | every grade with course, SKS, score, letter grade and grade point, ordered by student and semester |
+| `v_student_ips_trend` | student + semester | SKS, semester GPA (IPS) and `ips_change` vs the previous semester (`NULL` for the first semester) |
+| `v_attendance_rate` | student + course | meetings, attended (`present` + `late`), absent, attendance rate % and a `below_75_pct` flag |
+
+Note the two different "passed" definitions, both deliberate: passed SKS in
+`v_student_gpa` excludes only E (a D still earns its SKS), while the course
+pass rate in `v_course_statistics` excludes D and E.
 
 ## Reporting queries
 
@@ -70,6 +140,11 @@ then re-run `database/seed.sql`.
 | `queries/07_students_without_enrollments.sql` | Students with no grades yet. |
 | `queries/08_semester_summary.sql` | Enrollments, students and average score per semester. |
 | `queries/09_attendance_rate.sql` | Students below the 75% minimum attendance per course (exam-eligibility rule). |
+
+Two queries return **no rows on the seed data**, by design of the sample:
+the highest seed GPA is 3.36, so nobody reaches the 3.50 honor-roll line
+(`03`), and all 12 seed students have enrollments, so `07` is empty. Both
+start returning rows as soon as real data crosses those lines.
 
 ## Stored procedures
 
@@ -114,13 +189,13 @@ student–course pairs sit at 75.0%, the other 6 at 87.5%.)
 GPA for every student (`queries/02_gpa_by_student.sql`, top rows, seed data):
 
 ```
-     nim     |         name          | courses_taken | total_sks | gpa
--------------+-----------------------+---------------+-----------+------
- 202202011   | Andi Prasetyo         |             4 |        11 | 3.36
- 202301009   | Fajar Nugroho         |             6 |        17 | 3.32
- 202301004   | Dewi Lestari          |             6 |        17 | 3.29
- 202301008   | Rina Marlina          |             6 |        17 | 2.94
- 202301007   | Muhammad Ridha Rezeki |             8 |        23 | 2.85
+     nim     |         name          | enrollment_year | courses_taken | total_sks | passed_sks | gpa
+-------------+-----------------------+-----------------+---------------+-----------+------------+------
+ 202202011   | Andi Prasetyo         |            2022 |             4 |        11 |         11 | 3.36
+ 202301009   | Fajar Nugroho         |            2023 |             6 |        17 |         17 | 3.32
+ 202301004   | Dewi Lestari          |            2023 |             6 |        17 |         17 | 3.29
+ 202301008   | Rina Marlina          |            2023 |             6 |        17 |         17 | 2.94
+ 202301007   | Muhammad Ridha Rezeki |            2023 |             8 |        23 |         23 | 2.85
 ```
 
 Semester summary (`queries/08_semester_summary.sql`, seed data):
@@ -148,7 +223,8 @@ Indonesian letter grades, implemented in `grade_point()` and `score_to_grade()`:
 | 0–49 | E | 0.0 |
 
 GPA (IPK) = Σ(grade point × SKS) / Σ(SKS). A grade of E earns 0 points and
-its SKS do not count as passed SKS.
+its SKS do not count as passed SKS. The seed data contains no E grades
+(18 A, 10 AB, 9 B, 10 BC, 20 C, 7 D across the 74 enrollments).
 
 ## Project structure
 
@@ -171,6 +247,7 @@ academic-database/
 │   ├── 07_students_without_enrollments.sql
 │   ├── 08_semester_summary.sql
 │   └── 09_attendance_rate.sql
+├── .gitignore
 ├── LICENSE
 └── README.md
 ```
